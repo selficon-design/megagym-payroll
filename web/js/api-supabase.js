@@ -161,6 +161,9 @@ function hrApi(sb, all, rpc, fn) {
     async addTrainerScope(x) { check(await sb.from("trainer_scopes").insert(x)); },
     async removeTrainerScope(id) { check(await sb.from("trainer_scopes").delete().eq("id", id)); },
     trainerEmployees: () => rpc("trainer_employees"),
+    // Εξαγωγή email: ο server ελέγχει δικαίωμα/πεδίο και καταγράφει κάθε λήψη
+    emailExportPreview: (status, store) => rpc("emp_email_export_preview", { p_status: status, p_store: store }),
+    emailExport: (status, store, format) => rpc("emp_email_export", { p_status: status, p_store: store, p_format: format }),
     async employee(code) { return check(await sb.from("employees").select("*").eq("code", code).maybeSingle()); },
     assignments: (code) => all(() => sb.from("employee_assignments").select("*").eq("employee_code", code).order("valid_from", { ascending: false })),
     handlers: () => rpc("hr_handlers"),

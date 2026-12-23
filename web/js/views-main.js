@@ -6,6 +6,7 @@ import {
 } from "./util.js";
 import { signaturePad } from "./signature.js";
 import { downloadDeclarationPdf } from "./pdf.js";
+import { emailExportDialog } from "./email-export.js";
 
 const view = () => $("#view");
 export const rerender = () => window.dispatchEvent(new Event("mg:rerender"));
@@ -456,6 +457,7 @@ export async function employees() {
     <p class="muted">Κοινοί κωδικοί εργαζομένων για όλες τις εφαρμογές MEGA GYM.${role() === "manager" ? ` Βλέπετε το κατάστημα ${h(S.me.store)}.` : ""}</p></div>
     <div class="row-actions">
       <button class="btn" id="em-export">⇩ Excel</button>
+      ${can.exportEmails() && S.api.mode !== "demo" ? `<button class="btn" id="em-emails">✉ Εξαγωγή email</button>` : ""}
       ${ed ? `<button class="btn" id="em-tpl">Πρότυπο</button><label class="btn" style="margin:0">⇧ Εισαγωγή Excel<input type="file" id="em-file" accept=".xlsx,.xls" hidden></label><button class="btn primary" id="em-new">+ Νέος εργαζόμενος</button>` : ""}
     </div></div>
   <div class="card">
@@ -480,6 +482,7 @@ export async function employees() {
   $$("[data-edit]").forEach((b) => (b.onclick = () => employeeDialog(all.find((e) => e.code === b.dataset.edit))));
   $$("[data-hist]").forEach((b) => (b.onclick = () => employeeHistory(all.find((e) => e.code === b.dataset.hist))));
   $("#em-new") && ($("#em-new").onclick = () => employeeDialog(null));
+  $("#em-emails") && ($("#em-emails").onclick = () => emailExportDialog({ store: F.store, stores: visibleStores() }));
   $("#em-export").onclick = () => downloadXlsx("Εργαζόμενοι.xlsx", { "Εργαζόμενοι": [[...EMP_HEAD, ...EMP_EXTRA], ...list.map((e) => [e.code, e.first, e.last, e.store, e.company, e.status, e.specialty || "", e.hire_date ? dmy(e.hire_date) : "", wwText(e.work_week), e.weekly_hours ?? "", e.email || "", e.phone || ""])] });
   $("#em-tpl") && ($("#em-tpl").onclick = () => downloadXlsx("Πρότυπο_Εργαζομένων.xlsx", { "Εργαζόμενοι": [[...EMP_HEAD, ...EMP_EXTRA], ["MG1001", "Όνομα", "Επώνυμο", activeStores()[0], activeCompanies()[0], "Ενεργός", activeSpecialties()[0] || "", "01/09/2024", "Πενθήμερο", 40, "", ""]], "Επιλογές": [["Καταστήματα", "Εταιρείες", "Κατάσταση", "Ειδικότητες"], ...Array.from({ length: Math.max(activeStores().length, activeCompanies().length, activeSpecialties().length) }, (_, i) => [activeStores()[i] || "", activeCompanies()[i] || "", ["Ενεργός", "Ανενεργός"][i] || "", activeSpecialties()[i] || ""])] }));
   $("#em-file") && ($("#em-file").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importEmployees(f, all); });

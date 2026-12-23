@@ -1,6 +1,9 @@
 \set ON_ERROR_STOP 1
 -- Έκδοση 3.1 · Σύνδεσμος στατιστικών Ρεσεψιόν ανά κατάστημα, «Παλιά μέλη», report νέων εγγραφών/ανανεώσεων.
 -- ΟΛΑ ΤΑ ΣΤΟΙΧΕΙΑ ΕΙΝΑΙ ΕΙΚΟΝΙΚΑ.
+-- Σταθερή «σημερινή» ημερομηνία (21/11/2026) μόνο σε αυτή τη δοκιμαστική βάση, ώστε ο κανόνας «έως 31 ημέρες πίσω»
+-- του συνδέσμου στατιστικών να ελέγχεται με τις ίδιες ημερομηνίες όποτε κι αν τρέξει ο έλεγχος.
+create or replace function public.athens_today() returns date language sql stable as $$ select date '2026-11-21' $$;
 insert into app_users(email,name,role,store) values
  ('owner@x.gr','ΓΔ','owner',null),('hr@x.gr','HR','hr',null),('glyfada@x.gr','Manager Γλυφάδας','manager','Γλυφάδα'),('trainer@x.gr','Εκπαιδευτής','trainer',null);
 insert into employees(code,first,last,store,company,specialty,work_week,hire_date) values

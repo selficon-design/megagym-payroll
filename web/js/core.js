@@ -25,6 +25,7 @@ export const can = {
   payroll: () => P("payroll.view"),
   employees: () => P("employees.view") || P("payroll.view"),
   editEmployees: () => P("employees.edit"),
+  exportEmails: () => P("employees.export_emails"),
   prepare: () => P("payroll.prepare"),
   sign: () => P("payroll.sign"),
   void: () => P("payroll.void"),
