@@ -424,6 +424,7 @@ function describe(a) {
     "employees:delete": ["♙", `Διαγραφή εργαζομένου ${label}`],
     "employees:import": ["⇧", `Εισαγωγή ${d.count ?? ""} εργαζομένων από Excel`],
     "employees:email_export": ["✉", `Εξαγωγή email σε ${String(d.format || "").toUpperCase()} · ${d.count ?? 0} εργαζόμενοι · ${({ active: "Ενεργοί", inactive: "Ανενεργοί / αποχωρήσαντες", all: "Όλοι" })[d.filters?.status] || ""} · ${d.filters?.store || "Όλα τα καταστήματα"}`],
+    "employees:missing_email_export": ["✉", `Εξαγωγή λίστας «Ενεργοί χωρίς email» σε ${String(d.format || "").toUpperCase()} · ${d.count ?? 0} εργαζόμενοι · ${d.filters?.store || "Όλα τα καταστήματα"}`],
     "app_users:insert": ["🔑", `Νέος χρήστης: ${label} (${ROLE_GR[d.role] || d.role || ""})`],
     "app_users:update": ["🔑", `Αλλαγή χρήστη ${a.entity_id}${ch ? " — " + ch : ""}`],
     "app_users:delete": ["🔑", `Διαγραφή χρήστη ${a.entity_id}`],

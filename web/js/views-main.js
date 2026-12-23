@@ -6,7 +6,8 @@ import {
 } from "./util.js";
 import { signaturePad } from "./signature.js";
 import { downloadDeclarationPdf } from "./pdf.js";
-import { emailExportDialog } from "./email-export.js";
+import { emailExportDialog, downloadMissingEmails } from "./email-export.js";
+import { athensToday } from "./hr-common.js";
 
 const view = () => $("#view");
 export const rerender = () => window.dispatchEvent(new Event("mg:rerender"));
@@ -449,7 +450,11 @@ const wwText = (w) => (w === 6 ? "Εξαήμερο" : w === 5 ? "Πενθήμε�
 export async function employees() {
   const F = (S.filters.emp ??= { q: "", store: "", status: "Ενεργός", spec: "" });
   const all = await getEmployees();
-  const list = all.filter((e) => (!F.store || e.store === F.store) && (!F.status || e.status === F.status) && (!F.spec || (F.spec === "-" ? !e.specialty : e.specialty === F.spec)) && (!F.q || norm(`${e.first} ${e.last} ${e.code}`).includes(norm(F.q))));
+  // «Ενεργοί χωρίς email»: ενεργός χωρίς παρελθούσα αποχώρηση, email κενό ή μόνο κενά διαστήματα
+  const today = athensToday();
+  const noEmail = all.filter((e) => e.status === "Ενεργός" && (!e.leave_date || e.leave_date >= today) && !String(e.email ?? "").trim());
+  const ne = F.status === "noemail";
+  const list = (ne ? noEmail : all).filter((e) => (!F.store || e.store === F.store) && (ne || !F.status || e.status === F.status) && (!F.spec || (F.spec === "-" ? !e.specialty : e.specialty === F.spec)) && (!F.q || norm(`${e.first} ${e.last} ${e.code}`).includes(norm(F.q))));
   const ed = can.editEmployees();
 
   view().innerHTML = `
@@ -465,9 +470,10 @@ export async function employees() {
       <input type="search" id="em-q" placeholder="Αναζήτηση ονόματος ή κωδικού" value="${h(F.q)}">
       ${storeSelect("em-store", F.store)}
       <select id="em-spec"><option value="">Όλες οι ειδικότητες</option>${activeSpecialties().map((x) => `<option ${x === F.spec ? "selected" : ""}>${h(x)}</option>`).join("")}<option value="-" ${F.spec === "-" ? "selected" : ""}>Χωρίς ειδικότητα</option></select>
-      <div class="chips">${[["Ενεργός", "Ενεργοί"], ["Ανενεργός", "Ανενεργοί"], ["", "Όλοι"]].map(([k, l]) => `<button class="chip ${F.status === k ? "on" : ""}" data-st="${k}">${l}<span class="n">${all.filter((e) => (!F.store || e.store === F.store) && (!k || e.status === k)).length}</span></button>`).join("")}</div>
+      <div class="chips">${[["Ενεργός", "Ενεργοί"], ["Ανενεργός", "Ανενεργοί"], ["", "Όλοι"]].map(([k, l]) => `<button class="chip ${F.status === k ? "on" : ""}" data-st="${k}">${l}<span class="n">${all.filter((e) => (!F.store || e.store === F.store) && (!k || e.status === k)).length}</span></button>`).join("")}
+        ${S.api.mode === "demo" ? "" : `<button class="chip ${ne ? "on" : ""}" data-st="noemail">Ενεργοί χωρίς email<span class="n">${noEmail.filter((e) => !F.store || e.store === F.store).length}</span></button>`}</div>
     </div>
-    ${list.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>Εργαζόμενος</th><th>Ειδικότητα</th><th>Κατάστημα</th><th>Σύστημα</th><th>Κατάσταση</th><th></th></tr></thead><tbody>
+    ${ne ? noEmailBlock(noEmail, list, F, ed) : list.length ? `<div class="table-wrap"><table class="stack"><thead><tr><th>Εργαζόμενος</th><th>Ειδικότητα</th><th>Κατάστημα</th><th>Σύστημα</th><th>Κατάσταση</th><th></th></tr></thead><tbody>
       ${list.map((e) => `<tr><td><a href="#/employee?code=${encodeURIComponent(e.code)}" style="text-decoration:none"><strong>${h(e.last)} ${h(e.first)}</strong></a><span class="sub">${h(e.code)} · ${h(e.company)}</span></td><td data-l="Ειδικότητα">${h(e.specialty || "—")}</td><td data-l="Κατάστημα">${h(e.store)}</td>
         <td data-l="Σύστημα">${e.work_week ? wwText(e.work_week) : S.api.mode === "demo" ? "—" : `<span class="badge b-missing">Λείπει</span>`}</td>
         <td><span class="badge ${e.status === "Ενεργός" ? "b-signed" : "b-missing"}">${h(e.status)}</span>${e.leave_date ? `<span class="sub">αποχώρηση ${dmy(e.leave_date)}</span>` : ""}</td>
@@ -480,12 +486,60 @@ export async function employees() {
   $("#em-spec").onchange = (e) => { F.spec = e.target.value; employees(); };
   $$("[data-st]").forEach((b) => (b.onclick = () => { F.status = b.dataset.st; employees(); }));
   $$("[data-edit]").forEach((b) => (b.onclick = () => employeeDialog(all.find((e) => e.code === b.dataset.edit))));
+  $$("[data-fill]").forEach((b) => (b.onclick = () => fillEmailDialog(all.find((e) => e.code === b.dataset.fill))));
+  $$("[data-nestore]").forEach((b) => (b.onclick = () => { F.store = b.dataset.nestore; employees(); }));
+  $$("[data-nedl]").forEach((b) => (b.onclick = async () => {
+    const txt = b.textContent; $$("[data-nedl]").forEach((x) => (x.disabled = true)); b.textContent = "Ετοιμάζεται…";
+    try { const d = await downloadMissingEmails(F.store, b.dataset.nedl); toast(`Λήψη ${b.dataset.nedl.toUpperCase()}: ${d.count} εργαζόμενοι χωρίς email.`); }
+    catch (e) { toast(e.message, true); }
+    b.textContent = txt; $$("[data-nedl]").forEach((x) => (x.disabled = false));
+  }));
   $$("[data-hist]").forEach((b) => (b.onclick = () => employeeHistory(all.find((e) => e.code === b.dataset.hist))));
   $("#em-new") && ($("#em-new").onclick = () => employeeDialog(null));
   $("#em-emails") && ($("#em-emails").onclick = () => emailExportDialog({ store: F.store, stores: visibleStores() }));
   $("#em-export").onclick = () => downloadXlsx("Εργαζόμενοι.xlsx", { "Εργαζόμενοι": [[...EMP_HEAD, ...EMP_EXTRA], ...list.map((e) => [e.code, e.first, e.last, e.store, e.company, e.status, e.specialty || "", e.hire_date ? dmy(e.hire_date) : "", wwText(e.work_week), e.weekly_hours ?? "", e.email || "", e.phone || ""])] });
   $("#em-tpl") && ($("#em-tpl").onclick = () => downloadXlsx("Πρότυπο_Εργαζομένων.xlsx", { "Εργαζόμενοι": [[...EMP_HEAD, ...EMP_EXTRA], ["MG1001", "Όνομα", "Επώνυμο", activeStores()[0], activeCompanies()[0], "Ενεργός", activeSpecialties()[0] || "", "01/09/2024", "Πενθήμερο", 40, "", ""]], "Επιλογές": [["Καταστήματα", "Εταιρείες", "Κατάσταση", "Ειδικότητες"], ...Array.from({ length: Math.max(activeStores().length, activeCompanies().length, activeSpecialties().length) }, (_, i) => [activeStores()[i] || "", activeCompanies()[i] || "", ["Ενεργός", "Ανενεργός"][i] || "", activeSpecialties()[i] || ""])] }));
   $("#em-file") && ($("#em-file").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importEmployees(f, all); });
+}
+
+// Λίστα «Ενεργοί χωρίς email»: μετρητής, ανάλυση ανά κατάστημα (πατήστε για φίλτρο), «Συμπλήρωση email», CSV / PDF
+function noEmailBlock(noEmail, list, F, ed) {
+  const byStore = {};
+  noEmail.forEach((e) => (byStore[e.store] = (byStore[e.store] || 0) + 1));
+  const stores = Object.keys(byStore).sort((a, b) => a.localeCompare(b, "el"));
+  const exp = can.exportEmails();
+  return `<div class="note" id="ne-summary" style="margin-bottom:12px">
+      <div><strong>Σύνολο: <span id="ne-total">${noEmail.length}</span></strong> ενεργοί εργαζόμενοι χωρίς email${F.store ? ` · <strong>${h(F.store)}: <span id="ne-store">${byStore[F.store] || 0}</span></strong>` : ""}</div>
+      ${stores.length ? `<div class="chips" style="margin-top:8px" id="ne-bystore"><button class="chip ${!F.store ? "on" : ""}" data-nestore="">Όλα τα καταστήματα<span class="n">${noEmail.length}</span></button>${stores.map((s) => `<button class="chip ${F.store === s ? "on" : ""}" data-nestore="${h(s)}">${h(s)}<span class="n">${byStore[s]}</span></button>`).join("")}</div>` : ""}
+      ${exp ? `<div class="row-actions" style="margin-top:10px"><button class="btn sm" data-nedl="csv">⇩ Λήψη CSV</button><button class="btn sm" data-nedl="pdf">⇩ Λήψη PDF</button>
+        <span class="muted small">Εξάγεται η λίστα ${F.store ? `του καταστήματος ${h(F.store)}` : "όλων των καταστημάτων"}· η λήψη καταγράφεται στο «Ιστορικό ενεργειών».</span></div>` : ""}
+    </div>
+    ${list.length ? `<div class="table-wrap"><table class="stack" id="ne-table"><thead><tr><th>Κωδικός εργαζομένου</th><th>Ονοματεπώνυμο</th><th>Κατάστημα</th><th>Τμήμα / ειδικότητα</th><th></th></tr></thead><tbody>
+      ${list.map((e) => `<tr data-ne="${h(e.code)}"><td data-l="Κωδικός">${h(e.code)}</td><td><a href="#/employee?code=${encodeURIComponent(e.code)}" style="text-decoration:none"><strong>${h(e.last)} ${h(e.first)}</strong></a></td>
+        <td data-l="Κατάστημα">${h(e.store)}</td><td data-l="Τμήμα / ειδικότητα">${h(e.specialty || "—")}</td>
+        <td class="acts">${ed ? `<button class="btn sm primary" data-fill="${h(e.code)}">Συμπλήρωση email</button>` : ""}</td></tr>`).join("")}
+      </tbody></table></div>`
+      : `<div class="empty"><div class="big">✓</div>${noEmail.length ? "Κανένας ενεργός εργαζόμενος χωρίς email με αυτά τα φίλτρα." : "Όλοι οι ενεργοί εργαζόμενοι έχουν email."}</div>`}`;
+}
+
+// «Συμπλήρωση email»: αλλάζει μόνο το email (υπάρχον δικαίωμα επεξεργασίας, έλεγχος στον server). Καμία αλλαγή κατάστασης.
+function fillEmailDialog(e) {
+  openDialog(`<div class="dlg-head"><div><div class="eyebrow">${h(e.code)} · ${h(e.store)}</div><h2>Συμπλήρωση email</h2></div><button class="icon-btn" data-close>✕</button></div>
+    <form id="fe"><p><strong>${h(e.last)} ${h(e.first)}</strong>${e.specialty ? ` · ${h(e.specialty)}` : ""}</p>
+      <label>Email</label><input id="fe-email" type="email" required maxlength="254" autocomplete="off" placeholder="όνομα@παράδειγμα.gr">
+      <p id="fe-msg" class="form-msg"></p>
+      <div class="dlg-foot"><button type="button" class="btn" data-close>Άκυρο</button><button class="btn primary">Αποθήκευση</button></div></form>`, {
+    onOpen() {
+      $("#fe-email").focus();
+      $("#fe").onsubmit = async (ev) => {
+        ev.preventDefault();
+        const email = $("#fe-email").value.trim().toLowerCase();
+        if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return ($("#fe-msg").textContent = "Γράψτε έγκυρο email.");
+        try { await S.api.saveEmployee({ code: e.code, email }, false); closeDialog(); invalidate(); toast(`Αποθηκεύτηκε το email για ${e.last} ${e.first}.`); rerender(); }
+        catch (err) { $("#fe-msg").textContent = err.message; }
+      };
+    },
+  });
 }
 
 function employeeDialog(e) {

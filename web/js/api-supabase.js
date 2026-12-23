@@ -164,6 +164,7 @@ function hrApi(sb, all, rpc, fn) {
     // Εξαγωγή email: ο server ελέγχει δικαίωμα/πεδίο και καταγράφει κάθε λήψη
     emailExportPreview: (status, store) => rpc("emp_email_export_preview", { p_status: status, p_store: store }),
     emailExport: (status, store, format) => rpc("emp_email_export", { p_status: status, p_store: store, p_format: format }),
+    missingEmailExport: (store, format) => rpc("emp_missing_email_export", { p_store: store, p_format: format }),
     async employee(code) { return check(await sb.from("employees").select("*").eq("code", code).maybeSingle()); },
     assignments: (code) => all(() => sb.from("employee_assignments").select("*").eq("employee_code", code).order("valid_from", { ascending: false })),
     handlers: () => rpc("hr_handlers"),

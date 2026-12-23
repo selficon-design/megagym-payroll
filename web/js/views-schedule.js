@@ -23,7 +23,9 @@ const CHANGE_GR = { permanent: "Μόνιμη αλλαγή", temporary: "Προσ
 export async function schedule(params) {
   if (S.api.mode === "demo") return (view().innerHTML = demoNotice("Πρόγραμμα"));
   const stores = visibleStores();
-  const F = (S.filters.sched ??= { store: role() === "manager" ? S.me.store : stores[0], week: mondayOf(athensToday()), day: athensToday(), spec: "" });
+  const F = (S.filters.sched ??= { store: role() === "manager" ? S.me.store : stores[0], week: mondayOf(athensToday()), day: athensToday(), spec: "", mode: "day" });
+  F.mode ??= "day";   // «Ημέρα» (όπως πάντα) ή «Εβδομάδα» (Δευτέρα–Κυριακή, το ίδιο ημερήσιο χρονοδιάγραμμα ανά ημέρα)
+  const weekMode = F.mode === "week";
   if (!stores.includes(F.store)) F.store = stores[0];
   if (params.get("week")) { F.week = mondayOf(params.get("week")); F.day = params.get("week"); }
   if (F.day < F.week || F.day > addDays(F.week, 6)) F.day = F.week;
@@ -45,12 +47,20 @@ export async function schedule(params) {
     <div class="toolbar">
       ${stores.length > 1 ? `<select id="sc-store">${stores.map((s) => `<option ${s === F.store ? "selected" : ""}>${h(s)}</option>`).join("")}</select>` : ""}
       <select id="sc-spec"><option value="">Όλα τα τμήματα</option>${activeSpecialties().map((s) => `<option ${s === F.spec ? "selected" : ""}>${h(s)}</option>`).join("")}</select>
+      <div class="seg" role="radiogroup" aria-label="Προβολή" id="sc-mode"><button type="button" data-mode="day" class="${weekMode ? "" : "on"}" aria-pressed="${!weekMode}">Ημέρα</button><button type="button" data-mode="week" class="${weekMode ? "on" : ""}" aria-pressed="${weekMode}">Εβδομάδα</button></div>
+      ${weekMode ? `
+      <button class="btn sm" id="sc-wprev">◀ Προηγούμενη εβδομάδα</button>
+      <button class="btn sm" id="sc-wcur" ${F.week === mondayOf(athensToday()) ? "disabled" : ""}>Τρέχουσα εβδομάδα</button>
+      <button class="btn sm" id="sc-wnext">Επόμενη εβδομάδα ▶</button>
+      <label class="small" style="margin:0">Εβδομάδα της <input type="date" id="sc-date" value="${F.day}" style="width:auto" title="Επιλέξτε οποιαδήποτε ημέρα της εβδομάδας"></label>` : `
       <button class="btn sm" id="sc-prev" aria-label="Προηγούμενη εβδομάδα">◀</button>
       <input type="date" id="sc-date" value="${F.day}" style="width:auto">
-      <button class="btn sm" id="sc-next" aria-label="Επόμενη εβδομάδα">▶</button>
+      <button class="btn sm" id="sc-next" aria-label="Επόμενη εβδομάδα">▶</button>`}
     </div>
-    <div class="tabs sc-days">${w.days.map((d, i) => `<a href="javascript:void 0" data-day="${d}" class="${d === F.day ? "on" : ""}">${DOW_S[i]} ${d.slice(8)}/${d.slice(5, 7)}${uncovered(d) ? ` <span class="dot-bad" title="Υπάρχει διάστημα χωρίς κανέναν διαθέσιμο">●</span>` : ""}${w.holidays[d] ? ` <span class="muted small">(${h(w.holidays[d])})</span>` : ""}</a>`).join("")}</div>
-    ${timeline(w, F.day, cov, manage)}
+    <div class="tabs sc-days">${w.days.map((d, i) => `<a href="javascript:void 0" data-day="${d}" class="${!weekMode && d === F.day ? "on" : ""}">${DOW_S[i]} ${d.slice(8)}/${d.slice(5, 7)}${uncovered(d) ? ` <span class="dot-bad" title="Υπάρχει διάστημα χωρίς κανέναν διαθέσιμο">●</span>` : ""}${w.holidays[d] ? ` <span class="muted small">(${h(w.holidays[d])})</span>` : ""}</a>`).join("")}</div>
+    ${weekMode ? w.days.map((d, i) => `<section class="sc-weekday" id="sc-d-${d}" style="margin-top:${i ? 22 : 12}px">
+        <h3 class="sc-dayhead" style="margin:0 0 8px">${DOW[i]} ${dmy(d)}${w.holidays[d] ? ` <span class="muted small">(${h(w.holidays[d])})</span>` : ""}${uncovered(d) ? ` <span class="dot-bad" title="Υπάρχει διάστημα χωρίς κανέναν διαθέσιμο">●</span>` : ""}</h3>
+        ${timeline(w, d, w.coverage[d] || [], manage)}</section>`).join("") : timeline(w, F.day, cov, manage)}
     <div class="legend" style="margin-top:10px">
       <span><i style="background:#2a7"></i>Πρόγραμμα (χρώμα ανά εργαζόμενο)</span><span><i class="lg-mgr"></i>Manager / assistant manager (στη Ρεσεψιόν μόνο εμφάνιση — δεν μετρά στην κάλυψη)</span><span><strong>Ρεπό</strong> — χωρίς ώρες, δεν μετρά</span><span>(+1) λήγει μετά τα μεσάνυχτα</span><span><i class="lg-temp"></i>Προσωρινή αλλαγή</span><span><i class="lg-leave"></i>Άδεια / απουσία — δεν μετρά</span>
       <span><i class="lg-gone"></i>Μετά την αποχώρηση</span><span><i style="background:var(--bad)"></i>Κανένας διαθέσιμος σε ώρα λειτουργίας</span><span>⏳ Άδεια σε αναμονή (μετρά στην κάλυψη)</span><span>⚠ Επικαλυπτόμενα διαστήματα</span>
@@ -74,16 +84,23 @@ export async function schedule(params) {
   if (w.can_night) nightCard($("#sc-night"), F);
   $("#sc-store") && ($("#sc-store").onchange = (e) => { F.store = e.target.value; re(); });
   $("#sc-spec").onchange = (e) => { F.spec = e.target.value; re(); };
-  $("#sc-prev").onclick = () => { F.week = addDays(F.week, -7); F.day = addDays(F.day, -7); re(); };
-  $("#sc-next").onclick = () => { F.week = addDays(F.week, 7); F.day = addDays(F.day, 7); re(); };
+  const shift = (n) => { F.week = addDays(F.week, n); F.day = addDays(F.day, n); re(); };
+  $("#sc-prev") && ($("#sc-prev").onclick = () => shift(-7));
+  $("#sc-next") && ($("#sc-next").onclick = () => shift(7));
+  $("#sc-wprev") && ($("#sc-wprev").onclick = () => shift(-7));
+  $("#sc-wnext") && ($("#sc-wnext").onclick = () => shift(7));
+  $("#sc-wcur") && ($("#sc-wcur").onclick = () => { F.day = athensToday(); F.week = mondayOf(F.day); re(); });
+  $$("[data-mode]").forEach((b) => (b.onclick = () => { if (F.mode !== b.dataset.mode) { F.mode = b.dataset.mode; re(); } }));
   $("#sc-date").onchange = (e) => { if (!e.target.value) return; F.day = e.target.value; F.week = mondayOf(F.day); re(); };
-  $$("[data-day]").forEach((a) => (a.onclick = () => { F.day = a.dataset.day; re(); }));
+  // Εβδομάδα: οι καρτέλες ημερών μεταφέρουν στην αντίστοιχη ημέρα· Ημέρα: αλλάζουν την ημέρα όπως πάντα
+  $$("[data-day]").forEach((a) => (a.onclick = () => { F.day = a.dataset.day; if (weekMode) document.getElementById("sc-d-" + a.dataset.day)?.scrollIntoView({ behavior: "smooth", block: "start" }); else re(); }));
   $("#sc-final") && ($("#sc-final").onclick = async () => {
     try { await S.api.schedFinalize(F.store, F.week); toast("Η εβδομάδα οριστικοποιήθηκε."); re(); } catch (e) { toast(e.message, true); }
   });
   $("#sc-hist").onclick = () => historyDialog(F.store, F.week);
   $("#sc-set") && ($("#sc-set").onclick = () => settingsDialog(F.store));
-  $$("[data-emp]").forEach((b) => (b.onclick = () => employeeDialog(w, w.employees.find((e) => e.code === b.dataset.emp), F, re)));
+  // Προβολή ανά εργαζόμενο: ίδιο παράθυρο· στην εβδομάδα προεπιλέγεται η ημέρα της στήλης που πατήθηκε
+  $$("[data-emp]").forEach((b) => (b.onclick = () => employeeDialog(w, w.employees.find((e) => e.code === b.dataset.emp), { ...F, day: b.dataset.eday || F.day }, re)));
 }
 
 function timeline(w, day, cov, manage) {
@@ -110,7 +127,7 @@ function timeline(w, day, cov, manage) {
     }).join("");
     const leaveNoShift = d.leave && !(d.segments || []).length ? `<div class="sc-note">${h(d.leave.label || "άδεια")}</div>`
       : d.off ? `<div class="sc-note off">Ρεπό</div>` : d.deleted ? `<div class="sc-note">Διαγράφηκε το ωράριο</div>` : "";
-    return `<div class="sc-col ${e.store_role ? "sc-mgr" : ""}"><button class="sc-ch" ${manage ? `data-emp="${h(e.code)}"` : "disabled"} style="--c:${c}" title="${manage ? "Αλλαγή προγράμματος" : ""}">
+    return `<div class="sc-col ${e.store_role ? "sc-mgr" : ""}"><button class="sc-ch" ${manage ? `data-emp="${h(e.code)}" data-eday="${day}"` : "disabled"} style="--c:${c}" title="${manage ? "Αλλαγή προγράμματος" : ""}">
         <strong>${h(e.name)}</strong>${e.store_role ? `<em class="badge b-mgr">${h(e.store_role_label)}${e.shown_only ? " · εκτός κάλυψης" : ""}</em>` : ""}<span>${h(e.specialty || "")}${d.minutes ? ` · ${num2(d.minutes / 60)}ώ` : ""}${d.pending ? ` · ⏳ ${h(d.pending.label)}` : ""}${d.overlap ? " · ⚠" : ""}</span></button>
       <div class="sc-track" style="height:${H}px">${bars}${leaveNoShift}</div></div>`;
   };
