@@ -497,7 +497,12 @@ export async function employees() {
   $$("[data-hist]").forEach((b) => (b.onclick = () => employeeHistory(all.find((e) => e.code === b.dataset.hist))));
   $("#em-new") && ($("#em-new").onclick = () => employeeDialog(null));
   $("#em-emails") && ($("#em-emails").onclick = () => emailExportDialog({ store: F.store, stores: visibleStores() }));
-  $("#em-export").onclick = () => downloadXlsx("Εργαζόμενοι.xlsx", { "Εργαζόμενοι": [[...EMP_HEAD, ...EMP_EXTRA], ...list.map((e) => [e.code, e.first, e.last, e.store, e.company, e.status, e.specialty || "", e.hire_date ? dmy(e.hire_date) : "", wwText(e.work_week), e.weekly_hours ?? "", e.email || "", e.phone || ""])] });
+  // Η στήλη Email μόνο με το δικαίωμα «Εξαγωγή email εργαζομένων» (ίδια ρύθμιση με την «Εξαγωγή email»)
+  $("#em-export").onclick = () => {
+    const withEmail = can.exportEmails();
+    const head = [...EMP_HEAD, ...EMP_EXTRA.filter((x) => withEmail || x !== "Email")];
+    downloadXlsx("Εργαζόμενοι.xlsx", { "Εργαζόμενοι": [head, ...list.map((e) => [e.code, e.first, e.last, e.store, e.company, e.status, e.specialty || "", e.hire_date ? dmy(e.hire_date) : "", wwText(e.work_week), e.weekly_hours ?? "", ...(withEmail ? [e.email || ""] : []), e.phone || ""])] });
+  };
   $("#em-tpl") && ($("#em-tpl").onclick = () => downloadXlsx("Πρότυπο_Εργαζομένων.xlsx", { "Εργαζόμενοι": [[...EMP_HEAD, ...EMP_EXTRA], ["MG1001", "Όνομα", "Επώνυμο", activeStores()[0], activeCompanies()[0], "Ενεργός", activeSpecialties()[0] || "", "01/09/2024", "Πενθήμερο", 40, "", ""]], "Επιλογές": [["Καταστήματα", "Εταιρείες", "Κατάσταση", "Ειδικότητες"], ...Array.from({ length: Math.max(activeStores().length, activeCompanies().length, activeSpecialties().length) }, (_, i) => [activeStores()[i] || "", activeCompanies()[i] || "", ["Ενεργός", "Ανενεργός"][i] || "", activeSpecialties()[i] || ""])] }));
   $("#em-file") && ($("#em-file").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importEmployees(f, all); });
 }
@@ -606,11 +611,17 @@ async function importEmployees(file, existing) {
     if (!table) throw new Error("Δεν βρέθηκε το φύλλο «Εργαζόμενοι».");
     if (EMP_HEAD.some((x, i) => norm(table[0]?.[i]).trim() !== norm(x))) throw new Error("Οι στήλες δεν ταιριάζουν με το πρότυπο: " + EMP_HEAD.join(", "));
     const hasExtra = S.api.mode !== "demo" && norm(table[0]?.[6]).trim() === norm(EMP_EXTRA[0]);
+    // Email / Τηλέφωνο βρίσκονται από το όνομα της στήλης: αρχείο χωρίς στήλη Email (λήψη χωρίς το δικαίωμα)
+    // δεν σβήνει και δεν αλλάζει τα υπάρχοντα email.
+    const colOf = (name) => (table[0] || []).findIndex((x) => norm(x).trim() === norm(name));
+    const iEmail = colOf("Email"), iPhone = colOf("Τηλέφωνο"), hasEmail = hasExtra && iEmail >= 0;
     const specs = (S.lists.specialties || []).map((x) => x.name);
     const stores = S.lists.stores.map((s) => s.name), comps = S.lists.companies.map((c) => c.name);
     const seen = new Set(), ex = new Set(existing.map((e) => e.code));
     const rows = table.slice(1).filter((r) => r.some((x) => String(x).trim())).map((r, i) => {
-      const [code, first, last, store, company, status, specialty, hire, wws, whs, email, phone] = r.map((x) => String(x ?? "").trim());
+      const cells = r.map((x) => String(x ?? "").trim());
+      const [code, first, last, store, company, status, specialty, hire, wws, whs] = cells;
+      const email = iEmail >= 0 ? cells[iEmail] || "" : "", phone = iPhone >= 0 ? cells[iPhone] || "" : "";
       let problem = "", hire_date = null;
       const work_week = /^πενθ/i.test(norm(wws)) ? 5 : /^εξα/i.test(norm(wws)) ? 6 : null;
       if (hasExtra && hire) { const m = hire.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/) || hire.match(/^(\d{4})-(\d{2})-(\d{2})$/); if (!m) problem = "Ημερομηνία πρόσληψης: ΗΗ/ΜΜ/ΕΕΕΕ"; else hire_date = m[1].length === 4 ? `${m[1]}-${m[2]}-${m[3]}` : `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`; }
@@ -624,7 +635,7 @@ async function importEmployees(file, existing) {
       if (!problem && hasExtra && wws && !work_week) problem = "Πενθήμερο/Εξαήμερο: γράψτε «Πενθήμερο» ή «Εξαήμερο»";
       if (!problem && S.api.mode !== "demo" && !ex.has(code) && !work_week) problem = "Νέος εργαζόμενος: λείπει «Πενθήμερο/Εξαήμερο»";
       if (code) seen.add(code);
-      return { line: i + 2, code: code || "AUTO", first, last, store, company, status, problem, isNew: !ex.has(code), ...(hasExtra ? { specialty: specialty || null, hire_date, work_week, weekly_hours: whs ? Number(whs.replace(",", ".")) || null : null, email: email.toLowerCase() || null, phone: phone || null } : {}) };
+      return { line: i + 2, code: code || "AUTO", first, last, store, company, status, problem, isNew: !ex.has(code), ...(hasExtra ? { specialty: specialty || null, hire_date, work_week, weekly_hours: whs ? Number(whs.replace(",", ".")) || null : null, ...(hasEmail ? { email: email.toLowerCase() || null } : {}), phone: phone || null } : {}) };
     });
     const ok = rows.filter((r) => !r.problem), bad = rows.filter((r) => r.problem);
     openDialog(`
@@ -641,7 +652,7 @@ async function importEmployees(file, existing) {
               const byCode = Object.fromEntries(existing.map((e) => [e.code, e]));
               const n = await S.api.importEmployees(ok.map(({ code, first, last, store, company, status, specialty, hire_date, work_week, weekly_hours, email, phone, isNew }) => ({
                 code, first, last, company, status, store: isNew || S.api.mode === "demo" ? store : byCode[code].store,
-                ...(hasExtra ? { specialty, hire_date, email, phone, ...(isNew ? { work_week, weekly_hours } : { work_week: byCode[code].work_week ?? work_week ?? null, weekly_hours: byCode[code].weekly_hours ?? weekly_hours ?? null }) } : {}) })));
+                ...(hasExtra ? { specialty, hire_date, ...(hasEmail ? { email } : {}), phone, ...(isNew ? { work_week, weekly_hours } : { work_week: byCode[code].work_week ?? work_week ?? null, weekly_hours: byCode[code].weekly_hours ?? weekly_hours ?? null }) } : {}) })));
               closeDialog(); invalidate(); toast(`Αποθηκεύτηκαν ${n} εργαζόμενοι.`); rerender();
             } catch (err) { toast(err.message, true); $("#im-ok").disabled = false; }
           };
